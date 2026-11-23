@@ -110,15 +110,27 @@ export default function AdminNewsPage() {
         title: form.title, content, targetAudience: form.targetAudience,
         coverImage: form.coverImage || undefined, isPublished: form.publishNow,
       });
-      if (result) { showToast("Article updated!"); reset(); }
-      else showToast("Failed to update.", "error");
+      if (result) {
+        showToast("Article updated!");
+        reset();
+      } else {
+        const errorMsg = useNewsStore.getState().error || "Failed to update.";
+        showToast(errorMsg, "error");
+      }
     } else {
       result = await createNews({
         title: form.title, content, targetAudience: form.targetAudience,
-        coverImage: form.coverImage || undefined, publishNow: form.publishNow,
+        coverImage: form.coverImage || undefined,
+        isPublished: form.publishNow,
+        publishNow: form.publishNow,
       });
-      if (result) { showToast(form.publishNow ? "Article published!" : "Draft saved!"); reset(); }
-      else showToast("Failed to create article.", "error");
+      if (result) {
+        showToast(form.publishNow ? "Article published!" : "Draft saved!");
+        reset();
+      } else {
+        const errorMsg = useNewsStore.getState().error || "Failed to create article.";
+        showToast(errorMsg, "error");
+      }
     }
   };
 

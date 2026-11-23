@@ -75,7 +75,13 @@ const useNewsStore = create((set, get) => ({
         method: "POST",
         body: JSON.stringify(payload),
       });
+      if (data?.success === false || data?.status === "fail" || data?.status === "error" || (data?.error && !data?.data)) {
+        throw new Error(data?.message || data?.error || "Failed to create article");
+      }
       const created = extractItem(data);
+      if (!created || (!created.id && !created._id && !created.title)) {
+        throw new Error(data?.message || data?.error || "Failed to create article");
+      }
       set((s) => ({ newsList: [created, ...s.newsList], isSubmitting: false }));
       return created;
     } catch (err) {
@@ -91,6 +97,9 @@ const useNewsStore = create((set, get) => ({
         method: "PUT",
         body: JSON.stringify(payload),
       });
+      if (data?.success === false || data?.status === "fail" || data?.status === "error" || (data?.error && !data?.data)) {
+        throw new Error(data?.message || data?.error || "Failed to update article");
+      }
       const updated = extractItem(data);
       set((s) => ({
         newsList:     s.newsList.map((n) => (n.id === id ? updated : n)),

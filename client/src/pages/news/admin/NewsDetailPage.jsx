@@ -18,6 +18,33 @@ function decodeHtmlEntities(html) {
   return textarea.value;
 }
 
+function cleanNewsContent(html) {
+  if (!html) return "";
+  let cleaned = decodeHtmlEntities(html)
+    .replace(/<o:p[^>]*>[\s\S]*?<\/o:p>/gi, "")
+    .replace(/<o:p[^>]*\/>/gi, "")
+    .replace(/&lt;o:p[^&]*&gt;[\s\S]*?&lt;\/o:p&gt;/gi, "")
+    .replace(/&lt;o:p[^&]*\/&gt;/gi, "")
+    .replace(/(&amp;)+nbsp;/gi, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\u00a0/g, " ")
+    .replace(/[^\S\r\n]{2,}/g, " ")
+    .replace(/line-height\s*:\s*[^;"]+;?/gi, "")
+    .replace(/margin(?:-top|-bottom)?\s*:\s*[^;"]+;?/gi, "")
+    .replace(/mso-[^;"]+;?/gi, "")
+    .replace(/\s*style="\s*"/gi, "")
+    .replace(/<p([^>]*)>\s*<br\s*\/?>(?!\s*<\/p>)/gi, "<p$1>")
+    .replace(/([^>\s])\s*<br\s*\/?>\s*<\/p>/gi, "$1</p>")
+    .replace(
+      /(?:<p[^>]*>\s*(?:<br\s*\/?>|&nbsp;|<b>\s*<\/b>|<strong>\s*<\/strong>|<i>\s*<\/i>|<em>\s*<\/em>|<span>\s*<\/span>|\s*)*<\/p>\s*){2,}/gi,
+      "<p><br /></p>"
+    )
+    .replace(/(?:<br\s*\/?>\s*){3,}/gi, "<br /><br />")
+    .replace(/^(?:\s*<p[^>]*>\s*(?:<br\s*\/?>|\s*)*<\/p>\s*)+/gi, "")
+    .replace(/(?:\s*<p[^>]*>\s*(?:<br\s*\/?>|\s*)*<\/p>\s*)+$/gi, "");
+  return cleaned.trim();
+}
+
 function stripHtml(html) {
   return (decodeHtmlEntities(html) || "")
     .replace(/&amp;nbsp;/g, " ")
@@ -207,38 +234,27 @@ export default function NewsDetailPage() {
         {isHtml ? (
           <div
             className="
-              [&_h2]:font-serif [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:mt-8 [&_h2]:mb-4 [&_h2]:leading-tight
-              [&_h3]:font-serif [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-slate-800 [&_h3]:mt-6 [&_h3]:mb-3
-              [&_p]:text-[1.05rem] [&_p]:leading-[1.9] [&_p]:text-slate-700 [&_p]:mb-5
+              break-words
+              [&_h2]:font-serif [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:!mt-5 [&_h2]:!mb-2 [&_h2]:!leading-snug
+              [&_h3]:font-serif [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-slate-800 [&_h3]:!mt-4 [&_h3]:!mb-1.5 [&_h3]:!leading-snug
+              [&_p]:text-[1.05rem] [&_p]:!leading-[1.4] [&_p]:text-slate-700 [&_p]:!mb-2.5
               [&_a]:text-indigo-600 [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-indigo-700
               [&_strong]:text-slate-900 [&_strong]:font-bold
               [&_em]:italic [&_em]:text-slate-600
-              [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-5 [&_ul]:space-y-2
-              [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:mb-5 [&_ol]:space-y-2
-              [&_li]:text-slate-700 [&_li]:text-[1.05rem] [&_li]:leading-relaxed
-              [&_blockquote]:border-l-4 [&_blockquote]:border-indigo-400 [&_blockquote]:pl-5 [&_blockquote]:italic [&_blockquote]:text-slate-500 [&_blockquote]:my-6
-              [&_hr]:border-slate-200 [&_hr]:my-8
+              [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:!mb-2.5 [&_ul]:space-y-1
+              [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:!mb-2.5 [&_ol]:space-y-1
+              [&_li]:text-slate-700 [&_li]:text-[1.05rem] [&_li]:!leading-[1.4]
+              [&_blockquote]:border-l-4 [&_blockquote]:border-indigo-400 [&_blockquote]:pl-5 [&_blockquote]:italic [&_blockquote]:text-slate-500 [&_blockquote]:my-3
+              [&_hr]:border-slate-200 [&_hr]:my-5
             "
-            dangerouslySetInnerHTML={{ __html: decodedContent
-              .replace(/(&amp;)+nbsp;/g, " ")
-              .replace(/&nbsp;/g, " ")
-              .replace(/\u00a0/g, " ")
-            }}
+            dangerouslySetInnerHTML={{ __html: cleanNewsContent(selectedNews.content) }}
           />
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-2.5">
             {(selectedNews.content || "").split("\n").filter(p => p.trim()).map((para, i) => (
-              <p key={i} className="text-slate-700 leading-[1.9]"
+              <p key={i} className="text-slate-700 !leading-[1.4] break-words"
                 style={{ fontSize: "1.05rem", fontFamily: "Georgia, serif" }}>
-                {i === 0 && para.length > 0 ? (
-                  <>
-                    <span className="float-left font-bold text-slate-900 leading-none mr-2"
-                      style={{ fontFamily: "Georgia, serif", fontSize: "4rem", lineHeight: 0.85, marginTop: "0.1em" }}>
-                      {para[0]}
-                    </span>
-                    {para.slice(1)}
-                  </>
-                ) : para}
+                {para.replace(/\s+/g, " ").trim()}
               </p>
             ))}
           </div>

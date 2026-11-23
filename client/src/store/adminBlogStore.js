@@ -6,15 +6,22 @@ const PUBLIC_BASE = `${import.meta.env.VITE_BACKEND_URL}/api/blog`;
 
 // ── Response extractors ───────────────────────────────────────────────────────
 const extractList = (data) =>
-  data?.data?.blogs ?? data?.data?.items ?? data?.data ?? [];
+  data?.data?.blogs ??
+  data?.blogs ??
+  data?.data?.items ??
+  data?.items ??
+  (Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : []);
 
 const extractItem = (data) => {
-  if (data?.data?.id)   return data.data;
+  if (data?.data?.id || data?.data?.slug || data?.data?.title) return data.data;
   if (data?.data?.blog) return data.data.blog;
+  if (data?.blog) return data.blog;
+  if (Array.isArray(data?.data) && data.data.length > 0) return data.data[0];
+  if (Array.isArray(data) && data.length > 0) return data[0];
   return data?.data ?? data;
 };
 
-const extractPagination = (data) => data?.data?.pagination ?? null;
+const extractPagination = (data) => data?.data?.pagination ?? data?.pagination ?? null;
 
 const useBlogStore = create((set, get) => ({
   // ── State ───────────────────────────────────────────────────────────────────
@@ -58,9 +65,9 @@ const useBlogStore = create((set, get) => ({
 
   _buildPublicQuery: (params = {}) => {
     const p = new URLSearchParams();
-    if (params.page)     p.set("page",     String(params.page));
-    if (params.limit)    p.set("limit",    String(params.limit));
-    if (params.category) p.set("category", params.category);
+    p.set("page",  String(params.page || 1));
+    p.set("limit", String(params.limit || 12));
+    if (params.category && params.category !== "All") p.set("category", params.category);
     const qs = p.toString();
     return qs ? `?${qs}` : "";
   },
@@ -111,7 +118,13 @@ const useBlogStore = create((set, get) => ({
         method: "POST",
         body:   JSON.stringify(payload),
       });
+      if (data?.success === false || data?.status === "fail" || data?.status === "error" || (data?.error && !data?.data)) {
+        throw new Error(data?.message || data?.error || "Failed to create post");
+      }
       const created = extractItem(data);
+      if (!created || (!created.id && !created._id && !created.title)) {
+        throw new Error(data?.message || data?.error || "Failed to create post");
+      }
       set((s) => ({
         blogList:     [created, ...s.blogList],
         isSubmitting: false,
@@ -125,7 +138,7 @@ const useBlogStore = create((set, get) => ({
 
   // ── ADMIN: Save as draft (publishNow: false) ──────────────────────────────────
   saveDraft: async (payload) => {
-    return get().createBlog({ ...payload, publishNow: false });
+    return get().createBlog({ ...payload, isPublished: false, publishNow: false });
   },
 
   // ── ADMIN: Update blog (title, content, meta, etc.) ──────────────────────────
@@ -136,6 +149,9 @@ const useBlogStore = create((set, get) => ({
         method: "PUT",
         body:   JSON.stringify(payload),
       });
+      if (data?.success === false || data?.status === "fail" || data?.status === "error" || (data?.error && !data?.data)) {
+        throw new Error(data?.message || data?.error || "Failed to update post");
+      }
       const updated = extractItem(data);
       set((s) => ({
         blogList:     s.blogList.map((b) => (b.id === id ? updated : b)),
@@ -196,17 +212,32 @@ const useBlogStore = create((set, get) => ({
 
   // ── PUBLIC: Read single blog by slug (SEO page) ───────────────────────────────
   fetchBlogBySlug: async (slug) => {
-    set({ isLoading: true, error: null, selectedBlog: null });
+    set({ isLoading: true, error: null });
+
+    const existing = get().blogList.find((b) => b.slug === slug || b.id === slug);
+    if (existing) {
+      set({ selectedBlog: existing, isLoading: false });
+    }
+
     try {
-      const res  = await fetch(`${PUBLIC_BASE}/${slug}`);
-      if (!res.ok) throw new Error(`Blog not found (${res.status})`);
+      const res = await fetch(`${PUBLIC_BASE}/${encodeURIComponent(slug)}`);
+      if (!res.ok) {
+        if (existing) return existing;
+        throw new Error(`Blog not found (${res.status})`);
+      }
       const data = await res.json();
       const blog = extractItem(data);
-      set({ selectedBlog: blog, isLoading: false });
+      if (!blog || (!blog.id && !blog.title && !blog.content)) {
+        if (existing) return existing;
+        throw new Error("Blog content not available");
+      }
+      set({ selectedBlog: blog, isLoading: false, error: null });
       return blog;
     } catch (err) {
-      set({ error: err.message, isLoading: false });
-      return null;
+      if (!existing) {
+        set({ error: err.message, isLoading: false, selectedBlog: null });
+      }
+      return existing || null;
     }
   },
 }));

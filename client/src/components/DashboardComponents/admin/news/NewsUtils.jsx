@@ -28,7 +28,7 @@ export const EMPTY_FORM = {
   content: "",
   targetAudience: "ALL",
   coverImage: "",
-  publishNow: false,
+  publishNow: true,
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

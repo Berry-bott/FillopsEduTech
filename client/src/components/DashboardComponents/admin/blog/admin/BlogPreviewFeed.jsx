@@ -64,12 +64,12 @@ export default function BlogPreviewFeed({ blogs }) {
                   )}
                 </div>
                 <h2
-                  className="font-bold text-white leading-[1.15] mb-3 group-hover:text-blue-100 transition-colors duration-300"
+                  className="font-bold text-white leading-[1.15] mb-3 group-hover:text-blue-100 transition-colors duration-300 break-words"
                   style={{ fontFamily: "Georgia, serif", fontSize: "clamp(1.5rem, 2.5vw, 2rem)" }}
                 >
-                  {hero.title}
+                  {hero.title?.replace(/\s+/g, " ").trim()}
                 </h2>
-                <p className="text-slate-300 text-sm leading-relaxed line-clamp-2 max-w-2xl mb-5">
+                <p className="text-slate-300 text-sm leading-normal line-clamp-2 max-w-2xl mb-4 break-words">
                   {hero.metaDescription || stripHtml(hero.content).slice(0, 220)}
                 </p>
                 <div className="flex items-center justify-between">
@@ -107,12 +107,12 @@ export default function BlogPreviewFeed({ blogs }) {
                   )}
                 </div>
                 <h2
-                  className="font-bold text-white leading-tight mb-4 group-hover:text-blue-200 transition-colors duration-300"
+                  className="font-bold text-white leading-tight mb-3 group-hover:text-blue-200 transition-colors duration-300 break-words"
                   style={{ fontFamily: "Georgia, serif", fontSize: "clamp(1.6rem, 2.8vw, 2.2rem)" }}
                 >
-                  {hero.title}
+                  {hero.title?.replace(/\s+/g, " ").trim()}
                 </h2>
-                <p className="text-slate-400 text-base leading-relaxed line-clamp-3 max-w-3xl mb-6">
+                <p className="text-slate-400 text-base leading-snug line-clamp-3 max-w-3xl mb-4 break-words">
                   {hero.metaDescription || stripHtml(hero.content).slice(0, 280)}
                 </p>
                 <div className="flex items-center justify-between">
@@ -169,12 +169,12 @@ export default function BlogPreviewFeed({ blogs }) {
                     </div>
                   )}
                   <h4
-                    className="font-bold text-slate-900 mb-2 line-clamp-2 leading-snug group-hover:text-blue-700 transition-colors text-[15px]"
+                    className="font-bold text-slate-900 mb-1.5 line-clamp-2 leading-snug group-hover:text-blue-700 transition-colors text-[15px] break-words"
                     style={{ fontFamily: "Georgia, serif" }}
                   >
-                    {b.title}
+                    {b.title?.replace(/\s+/g, " ").trim()}
                   </h4>
-                  <p className="text-[13px] text-slate-500 line-clamp-2 leading-relaxed mb-4">
+                  <p className="text-[13px] text-slate-500 line-clamp-2 leading-snug mb-2 break-words">
                     {b.metaDescription || stripHtml(b.content).slice(0, 130)}
                   </p>
                   <div className="flex items-center justify-between pt-3 border-t border-slate-100">
@@ -225,12 +225,12 @@ export default function BlogPreviewFeed({ blogs }) {
                     </div>
                   )}
                   <h4
-                    className="font-bold text-slate-900 mb-2 line-clamp-2 leading-snug group-hover:text-blue-700 transition-colors text-[14px]"
+                    className="font-bold text-slate-900 mb-1.5 line-clamp-2 leading-snug group-hover:text-blue-700 transition-colors text-[14px] break-words"
                     style={{ fontFamily: "Georgia, serif" }}
                   >
-                    {b.title}
+                    {b.title?.replace(/\s+/g, " ").trim()}
                   </h4>
-                  <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed mb-3">
+                  <p className="text-xs text-slate-500 line-clamp-2 leading-snug mb-2 break-words">
                     {b.metaDescription || stripHtml(b.content).slice(0, 100)}
                   </p>
                   <div className="flex items-center justify-between pt-3 border-t border-slate-100">

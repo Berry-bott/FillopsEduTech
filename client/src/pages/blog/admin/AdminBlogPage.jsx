@@ -124,17 +124,31 @@ export default function AdminBlogPage() {
       metaTitle:       form.metaTitle       || undefined,
       metaDescription: form.metaDescription || undefined,
       keywords:        form.keywords        || undefined,
+      isPublished:     form.publishNow,
+      publishNow:      form.publishNow,
     };
 
     let result;
     if (editingId) {
-      result = await updateBlog(editingId, { ...payload, isPublished: form.publishNow });
-      if (result) { showToast("Post updated!"); reset(); }
-      else showToast("Failed to update.", "error");
+      result = await updateBlog(editingId, { ...payload, isPublished: form.publishNow, publishNow: form.publishNow });
+      if (result) {
+        showToast("Post updated!");
+        reset();
+        fetchAdminBlogs();
+      } else {
+        const errorMsg = useBlogStore.getState().error || "Failed to update.";
+        showToast(errorMsg, "error");
+      }
     } else {
-      result = await createBlog({ ...payload, publishNow: form.publishNow });
-      if (result) { showToast(form.publishNow ? "Post published!" : "Draft saved!"); reset(); }
-      else showToast("Failed to create post.", "error");
+      result = await createBlog({ ...payload, isPublished: form.publishNow, publishNow: form.publishNow });
+      if (result) {
+        showToast(form.publishNow ? "Post published live!" : "Draft saved!");
+        reset();
+        fetchAdminBlogs();
+      } else {
+        const errorMsg = useBlogStore.getState().error || "Failed to create post.";
+        showToast(errorMsg, "error");
+      }
     }
   };
 

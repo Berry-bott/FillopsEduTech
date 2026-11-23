@@ -1,6 +1,6 @@
 
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import useBlogStore from "@/store/adminBlogStore";
 import { CATEGORY_BADGE, CATEGORY_DOT } from "../../../components/DashboardComponents/admin/blog/admin/BlogUtils";
@@ -9,8 +9,14 @@ import Logo from "@/assets/images/fillopsLogo.png";
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function stripHtml(html) {
   return (html || "")
+    .replace(/<o:p[^>]*>[\s\S]*?<\/o:p>/gi, "")
+    .replace(/<o:p[^>]*\/>/gi, "")
+    .replace(/&lt;o:p[^&]*&gt;[\s\S]*?&lt;\/o:p&gt;/gi, "")
+    .replace(/&lt;o:p[^&]*\/&gt;/gi, "")
+    .replace(/&lt;[^&>]+&gt;/gi, " ")
     .replace(/(&amp;)+nbsp;/g, " ")
     .replace(/&nbsp;/g, " ")
+    .replace(/\u00a0/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
@@ -29,6 +35,13 @@ function fmtDate(d) {
 
 function readTime(html) {
   return Math.max(1, Math.ceil(stripHtml(html).trim().split(/\s+/).filter(Boolean).length / 200));
+}
+
+function cleanExcerpt(html, max = 120) {
+  const IMAGE_URL_RE = /https?:\/\/[^\s<>"']+\.(?:jpg|jpeg|png|gif|webp|svg|bmp|tiff?|avif)/gi;
+  const stripped = stripHtml(html).replace(IMAGE_URL_RE, "").replace(/\s+/g, " ").trim();
+  if (!stripped) return "";
+  return stripped.length > max ? stripped.slice(0, max).trim() + "..." : stripped;
 }
 
 function decodeHtmlEntities(html) {
@@ -51,6 +64,59 @@ function convertBareImageUrls(html) {
       `</figure>`
     );
   });
+}
+
+function cleanBlogContent(html) {
+  if (!html) return "";
+
+  // 1. Decode HTML entities
+  let cleaned = decodeHtmlEntities(html);
+
+  // 2. Remove Microsoft Office / Word XML artifacts
+  cleaned = cleaned
+    .replace(/<o:p[^>]*>[\s\S]*?<\/o:p>/gi, "")
+    .replace(/<o:p[^>]*\/>/gi, "")
+    .replace(/&lt;o:p[^&]*&gt;[\s\S]*?&lt;\/o:p&gt;/gi, "")
+    .replace(/&lt;o:p[^&]*\/&gt;/gi, "");
+
+  // 3. Normalize non-breaking spaces
+  cleaned = cleaned
+    .replace(/(&amp;)+nbsp;/gi, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\u00a0/g, " ");
+
+  // 4. Collapse 2 or more horizontal spaces into a single space (collapses tab-like indentations)
+  cleaned = cleaned.replace(/[^\S\r\n]{2,}/g, " ");
+
+  // 5. Clean excessive line-height and margins from inline styles (pasted from Word/Docs)
+  cleaned = cleaned
+    .replace(/line-height\s*:\s*[^;"]+;?/gi, "")
+    .replace(/margin(?:-top|-bottom)?\s*:\s*[^;"]+;?/gi, "")
+    .replace(/mso-[^;"]+;?/gi, "")
+    .replace(/\s*style="\s*"/gi, "");
+
+  // 6. Clean leading/trailing <br> within paragraphs while preserving intentional empty lines (<p><br></p>)
+  cleaned = cleaned
+    .replace(/<p([^>]*)>\s*<br\s*\/?>(?!\s*<\/p>)/gi, "<p$1>")
+    .replace(/([^>\s])\s*<br\s*\/?>\s*<\/p>/gi, "$1</p>");
+
+  // 7. Collapse excessive consecutive empty paragraphs into at most one empty line for intentional spacing
+  cleaned = cleaned
+    .replace(
+      /(?:<p[^>]*>\s*(?:<br\s*\/?>|&nbsp;|<b>\s*<\/b>|<strong>\s*<\/strong>|<i>\s*<\/i>|<em>\s*<\/em>|<span>\s*<\/span>|\s*)*<\/p>\s*){2,}/gi,
+      "<p><br /></p>"
+    )
+    .replace(/(?:<br\s*\/?>\s*){3,}/gi, "<br /><br />");
+
+  // 8. Remove leading and trailing empty paragraphs at the start/end of content
+  cleaned = cleaned
+    .replace(/^(?:\s*<p[^>]*>\s*(?:<br\s*\/?>|\s*)*<\/p>\s*)+/gi, "")
+    .replace(/(?:\s*<p[^>]*>\s*(?:<br\s*\/?>|\s*)*<\/p>\s*)+$/gi, "");
+
+  // 9. Convert bare image URLs to responsive figure blocks
+  cleaned = convertBareImageUrls(cleaned);
+
+  return cleaned.trim();
 }
 
 // ─── Footer ───────────────────────────────────────────────────────────────────
@@ -82,54 +148,134 @@ function CategoryPill({ category }) {
   );
 }
 
-// ─── Recent Posts Links ───────────────────────────────────────────────────────
+// ─── Recent Blog Card (matching BlogPage.jsx) ─────────────────────────────────
+function RecentBlogCard({ blog }) {
+  const author = blog.author ? `${blog.author.firstName} ${blog.author.lastName}` : "FillOps";
+  const excerpt = blog.metaDescription || cleanExcerpt(blog.content, 110);
+  const title = (blog.title || "").replace(/\s+/g, " ").trim();
+  const destination = blog.slug || blog.id;
+
+  return (
+    <Link
+      to={`/blog/${destination}`}
+      state={{ from: "/blog" }}
+      className="group block no-underline bg-white rounded-2xl border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.07)] hover:shadow-[0_8px_32px_-8px_rgba(0,0,0,0.14)] hover:-translate-y-0.5 transition-all duration-300 overflow-hidden h-full flex flex-col"
+    >
+      {blog.coverImage ? (
+        <div className="h-40 shrink-0 overflow-hidden bg-slate-100">
+          <img
+            src={blog.coverImage}
+            alt={title}
+            className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+            onError={(e) => { e.target.parentElement.style.display = "none"; }}
+          />
+        </div>
+      ) : (
+        <div className="h-40 shrink-0 bg-gradient-to-br from-slate-100 to-slate-50 flex items-center justify-center">
+          <svg className="w-10 h-10 text-slate-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+        </div>
+      )}
+      <div className="px-5 py-4 flex flex-col flex-1 justify-between">
+        <div>
+          {blog.category && (
+            <div className="mb-2">
+              <CategoryPill category={blog.category} />
+            </div>
+          )}
+          <h3
+            className="font-bold text-slate-900 mb-1.5 line-clamp-2 leading-snug group-hover:text-primary transition-colors text-[15px] break-words"
+            style={{ fontFamily: "Georgia, serif" }}
+          >
+            {title}
+          </h3>
+          {excerpt && (
+            <p className="text-[13px] text-slate-500 line-clamp-2 leading-snug mb-2 break-words">
+              {excerpt}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center justify-between pt-3 border-t border-slate-100 mt-2">
+          <div className="flex items-center gap-2">
+            <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center text-white text-[9px] font-black shrink-0">
+              {author[0]}
+            </div>
+            <span className="text-[11px] text-slate-400 font-medium truncate max-w-[120px]">{author}</span>
+            <span className="text-slate-300 text-[10px]">·</span>
+            <span className="text-[11px] text-slate-400 whitespace-nowrap">{fmtDate(blog.publishedAt || blog.createdAt)}</span>
+          </div>
+          <span className="text-[11px] text-slate-400 shrink-0">{readTime(blog.content)} min</span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+// ─── Recent Posts Cards Section ───────────────────────────────────────────────
 function RecentPostsLinks({ currentSlug }) {
-  const { blogList, fetchPublicBlogs } = useBlogStore();
-  const navigate = useNavigate();
+  const [recentPosts, setRecentPosts] = useState([]);
 
   useEffect(() => {
-    // Fetch public blogs if not already loaded
-    if (!blogList || blogList.length === 0) {
-      fetchPublicBlogs();
-    }
-  }, []);
+    let isMounted = true;
+    async function loadRecent() {
+      try {
+        const res = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/blog?page=1&limit=12`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const items =
+          data?.data?.blogs ??
+          data?.blogs ??
+          data?.data?.items ??
+          data?.items ??
+          (Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : []);
 
-  // Filter out the current post and take up to 5 recent ones
-  const recentPosts = (blogList || [])
-    .filter((b) => b.slug !== currentSlug)
-    .slice(0, 5);
+        if (isMounted) {
+          const filtered = (items || [])
+            .filter((b) => b.slug !== currentSlug && b.id !== currentSlug)
+            .slice(0, 6);
+          setRecentPosts(filtered);
+        }
+      } catch (err) {
+        // secondary section failure should not impact main post
+      }
+    }
+    loadRecent();
+    return () => { isMounted = false; };
+  }, [currentSlug]);
 
   if (!recentPosts.length) return null;
 
   return (
-    <div className="mt-14 pt-8 border-t border-slate-100">
-      <p className="text-[14px] font-bold italic text-red-400 uppercase tracking-widest mb-4">
-        More Posts
-      </p>
-      <ul className="space-y-3">
-        {recentPosts.map((post) => {
-          const destination = post.slug ?? post.id;
-          return (
-            <li key={post.id ?? post.slug}>
-              <button
-                onClick={() =>
-                  navigate(`/blog/${destination}`, {
-                    state: { from: "/blog" },
-                  })
-                }
-                className="group flex items-start gap-2 text-left w-full bg-transparent border-0 p-0 cursor-pointer"
-              >
-                {/* Bullet dot */}
-                <span className="mt-[6px] w-1.5 h-1.5 rounded-full bg-primary-hover shrink-0 group-hover:scale-125 transition-transform" />
-                {/* Title */}
-                <span className="text-sm text-blue-700 underline leading-snug group-hover:text-primary-hover transition-colors font-medium">
-                  {post.title}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="mt-16 pt-10 border-t border-slate-200">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h2
+            className="text-xl md:text-2xl font-bold text-red-500 leading-snug"
+            style={{ fontFamily: "Georgia, serif" }}
+          >
+            More News from Fillop News Desk
+          </h2>
+          <p className="text-xs md:text-sm text-slate-500 mt-1">
+            Stay updated with the latest educational news, exam announcements, and guides.
+          </p>
+        </div>
+        <Link
+          to="/blog"
+          className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary-hover transition-colors"
+        >
+          View all
+          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        {recentPosts.map((post) => (
+          <RecentBlogCard key={post.id || post.slug} blog={post} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -239,12 +385,7 @@ export default function BlogDetailPage() {
   const rt     = readTime(selectedBlog.content);
   const isHtml = /<[a-z][\s\S]*>/i.test(selectedBlog.content || "");
 
-  const renderedContent = convertBareImageUrls(
-    decodeHtmlEntities((selectedBlog.content || ""))
-      .replace(/(&amp;)+nbsp;/g, " ")
-      .replace(/&nbsp;/g, " ")
-      .replace(/\u00a0/g, " ")
-  );
+  const renderedContent = cleanBlogContent(selectedBlog.content || "");
 
   return (
     <div className="min-h-screen bg-white" >
@@ -278,16 +419,16 @@ export default function BlogDetailPage() {
 
         {/* Title */}
         <h1
-          className="font-bold text-slate-900 leading-tight mb-4"
+          className="font-bold text-slate-900 leading-tight mb-4 break-words"
           style={{ fontFamily: "Georgia, serif", fontSize: "clamp(1.75rem, 4vw, 2.5rem)", lineHeight: 1.18 }}
         >
-          {selectedBlog.title}
+          {selectedBlog.title?.replace(/\s+/g, " ").trim()}
         </h1>
 
         {/* Subtitle */}
         {selectedBlog.metaDescription && (
-          <p className="text-base text-slate-500 leading-relaxed mb-6 border-l-4 border-primary pl-4 italic">
-            {selectedBlog.metaDescription}
+          <p className="text-base text-slate-500 leading-normal mb-5 border-l-4 border-primary pl-4 italic break-words">
+            {selectedBlog.metaDescription.replace(/\s+/g, " ").trim()}
           </p>
         )}
 
@@ -358,43 +499,34 @@ export default function BlogDetailPage() {
         {isHtml ? (
           <div
             className="
-              [&_h2]:font-serif [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:mt-8 [&_h2]:mb-4 [&_h2]:leading-tight
-              [&_h3]:font-serif [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-slate-800 [&_h3]:mt-6 [&_h3]:mb-3
-              [&_p]:text-[1.05rem] [&_p]:leading-[1.9] [&_p]:text-slate-700 [&_p]:mb-5
+              break-words
+              [&_h2]:font-serif [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:!mt-5 [&_h2]:!mb-2 [&_h2]:!leading-snug
+              [&_h3]:font-serif [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-slate-800 [&_h3]:!mt-4 [&_h3]:!mb-1.5 [&_h3]:!leading-snug
+              [&_p]:text-[1.05rem] [&_p]:!leading-[1.4] [&_p]:text-slate-700 [&_p]:!mb-2.5
               [&_a]:text-primary-hover [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-primary
               [&_strong]:text-slate-900 [&_strong]:font-bold
               [&_em]:italic [&_em]:text-slate-600
-              [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-5 [&_ul]:space-y-2
-              [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:mb-5 [&_ol]:space-y-2
-              [&_li]:text-slate-700 [&_li]:text-[1.05rem] [&_li]:leading-relaxed
-              [&_blockquote]:border-l-4 [&_blockquote]:border-primary [&_blockquote]:pl-5 [&_blockquote]:italic [&_blockquote]:text-slate-500 [&_blockquote]:my-6 [&_blockquote]:bg-primary40 [&_blockquote]:py-2 [&_blockquote]:rounded-r-xl
-              [&_hr]:border-slate-200 [&_hr]:my-8
-              [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:rounded-xl [&_pre]:p-5 [&_pre]:overflow-x-auto [&_pre]:text-sm [&_pre]:my-6
+              [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:!mb-2.5 [&_ul]:space-y-1
+              [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:!mb-2.5 [&_ol]:space-y-1
+              [&_li]:text-slate-700 [&_li]:text-[1.05rem] [&_li]:!leading-[1.4]
+              [&_blockquote]:border-l-4 [&_blockquote]:border-primary [&_blockquote]:pl-5 [&_blockquote]:italic [&_blockquote]:text-slate-500 [&_blockquote]:my-3 [&_blockquote]:bg-primary/5 [&_blockquote]:py-1.5 [&_blockquote]:rounded-r-xl
+              [&_hr]:border-slate-200 [&_hr]:my-5
+              [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:rounded-xl [&_pre]:p-3.5 [&_pre]:overflow-x-auto [&_pre]:text-sm [&_pre]:my-3
               [&_code]:bg-slate-100 [&_code]:text-primary [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[0.9em] [&_code]:font-mono
-              [&_figure]:my-8 [&_figure]:mx-0
+              [&_figure]:my-4 [&_figure]:mx-0
               [&_img]:max-w-full [&_img]:h-auto [&_img]:rounded-xl [&_img]:block
             "
             dangerouslySetInnerHTML={{ __html: renderedContent }}
           />
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-2.5">
             {(selectedBlog.content || "").split("\n").filter(p => p.trim()).map((para, i) => (
               <p
                 key={i}
-                className="text-slate-700 leading-[1.9]"
+                className="text-slate-700 !leading-[1.4] break-words"
                 style={{ fontSize: "1.05rem", fontFamily: "Georgia, serif" }}
               >
-                {i === 0 && para.length > 0 ? (
-                  <>
-                    <span
-                      className="float-left font-bold text-slate-900 leading-none mr-2"
-                      style={{ fontFamily: "Georgia, serif", fontSize: "4rem", lineHeight: 0.85, marginTop: "0.1em" }}
-                    >
-                      {para[0]}
-                    </span>
-                    {para.slice(1)}
-                  </>
-                ) : para}
+                {para.replace(/\s+/g, " ").trim()}
               </p>
             ))}
           </div>

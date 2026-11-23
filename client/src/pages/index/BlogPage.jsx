@@ -9,8 +9,14 @@ const CATEGORIES = ["All", "WAEC", "JAMB", "NECO", "GCE", "Study Tips", "News"];
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function stripHtml(html) {
   return (html || "")
-    .replace(/(&amp;)+nbsp;/g, " ")
-    .replace(/&nbsp;/g, " ")
+    .replace(/<o:p[^>]*>[\s\S]*?<\/o:p>/gi, "")
+    .replace(/<o:p[^>]*\/>/gi, "")
+    .replace(/&lt;o:p[^&]*&gt;[\s\S]*?&lt;\/o:p&gt;/gi, "")
+    .replace(/&lt;o:p[^&]*\/&gt;/gi, "")
+    .replace(/&lt;[^&>]+&gt;/gi, " ")
+    .replace(/(&amp;)+nbsp;/gi, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\u00a0/g, " ")
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -18,7 +24,9 @@ function stripHtml(html) {
 
 function cleanExcerpt(html, max) {
   const IMAGE_URL_RE = /https?:\/\/[^\s<>"']+\.(?:jpg|jpeg|png|gif|webp|svg|bmp|tiff?|avif)/gi;
-  return stripHtml(html).replace(IMAGE_URL_RE, "").replace(/\s+/g, " ").trim().slice(0, max);
+  const stripped = stripHtml(html).replace(IMAGE_URL_RE, "").replace(/\s+/g, " ").trim();
+  if (!stripped) return "";
+  return stripped.length > max ? stripped.slice(0, max).trim() + "..." : stripped;
 }
 
 function readTime(html) {
@@ -116,6 +124,7 @@ function CardSkeleton() {
 function HeroCard({ blog }) {
   const author = blog.author ? `${blog.author.firstName} ${blog.author.lastName}` : "FillOp";
   const excerpt = blog.metaDescription || cleanExcerpt(blog.content, 240);
+  const title = (blog.title || "").replace(/\s+/g, " ").trim();
 
   return (
     <Link
@@ -126,7 +135,7 @@ function HeroCard({ blog }) {
         {blog.coverImage && (
           <img
             src={blog.coverImage}
-            alt={blog.title}
+            alt={title}
             className="absolute inset-0 w-full h-full object-cover object-top opacity-60 transition-transform duration-700 group-hover:scale-[1.03]"
             onError={e => { e.target.style.display = "none"; }}
           />
@@ -139,13 +148,13 @@ function HeroCard({ blog }) {
             </span>
           )}
           <h2
-            className="font-bold text-white mb-3 leading-tight group-hover:text-blue-100 transition-colors"
+            className="font-bold text-white mb-3 leading-tight group-hover:text-blue-100 transition-colors break-words"
             style={{ fontFamily: "Georgia, serif", fontSize: "clamp(1.5rem, 3vw, 2.2rem)" }}
           >
-            {blog.title}
+            {title}
           </h2>
           {excerpt && (
-            <p className="text-slate-300 text-sm leading-relaxed line-clamp-2 max-w-2xl mb-5">
+            <p className="text-slate-300 text-sm leading-snug line-clamp-2 max-w-2xl mb-3 break-words">
               {excerpt}
             </p>
           )}
@@ -177,6 +186,7 @@ function HeroCard({ blog }) {
 function BlogCard({ blog }) {
   const author  = blog.author ? `${blog.author.firstName} ${blog.author.lastName}` : "FillOps";
   const excerpt = blog.metaDescription || cleanExcerpt(blog.content, 120);
+  const title   = (blog.title || "").replace(/\s+/g, " ").trim();
 
   return (
     <Link
@@ -187,7 +197,7 @@ function BlogCard({ blog }) {
         <div className="h-40 shrink-0 overflow-hidden bg-slate-100">
           <img
             src={blog.coverImage}
-            alt={blog.title}
+            alt={title}
             className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
             onError={e => { e.target.parentElement.style.display = "none"; }}
           />
@@ -199,24 +209,26 @@ function BlogCard({ blog }) {
           </svg>
         </div>
       )}
-      <div className="px-5 py-2 flex flex-col flex-1">
-        {blog.category && (
-          <div className="mb-2">
-            <CategoryBadge cat={blog.category} />
-          </div>
-        )}
-        <h3
-          className="font-bold text-slate-900 mb-2 line-clamp-2 leading-snug group-hover:text-primary transition-colors text-[15px]"
-          style={{ fontFamily: "Georgia, serif" }}
-        >
-          {blog.title}
-        </h3>
-        {excerpt && (
-          <p className="text-[13px] text-slate-500 line-clamp-2 leading-relaxed mb-4">
-            {excerpt}
-          </p>
-        )}
-        <div className="flex items-center justify-between pt-3 border-t border-slate-100 mt-auto">
+      <div className="px-5 py-4 flex flex-col flex-1 justify-between">
+        <div>
+          {blog.category && (
+            <div className="mb-2">
+              <CategoryBadge cat={blog.category} />
+            </div>
+          )}
+          <h3
+            className="font-bold text-slate-900 mb-1.5 line-clamp-2 leading-snug group-hover:text-primary transition-colors text-[15px] break-words"
+            style={{ fontFamily: "Georgia, serif" }}
+          >
+            {title}
+          </h3>
+          {excerpt && (
+            <p className="text-[13px] text-slate-500 line-clamp-2 leading-snug mb-2 break-words">
+              {excerpt}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center justify-between pt-3 border-t border-slate-100 mt-2">
           <div className="flex items-center gap-2">
             <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center text-white text-[9px] font-black">
               {author[0]}
