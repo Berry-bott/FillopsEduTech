@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Plus, Pencil, Trash2, HelpCircle, CheckCircle2, Loader2, Eye, MoreHorizontal, AlertTriangle, FileText, X,
-  List,
+  List, Upload, Download, FileSpreadsheet, AlertCircle,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
@@ -128,6 +128,7 @@ export default function QuestionsPanel({
   const { toast } = useToast()
   const {
     createQuestion,
+    bulkCreateQuestions,
     updateQuestion,
     deleteQuestion,
     getQuestionById,
@@ -143,6 +144,12 @@ export default function QuestionsPanel({
 
   const [dialogKey, setDialogKey] = useState(0)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState("single")
+  const [bulkFile, setBulkFile] = useState(null)
+  const [parsedQuestions, setParsedQuestions] = useState([])
+  const [bulkErrors, setBulkErrors] = useState([])
+  const [isBulkUploading, setIsBulkUploading] = useState(false)
+  const fileInputRef = useRef(null)
   const [editingQuestion, setEditingQuestion] = useState(null)
   const [formData, setFormData] = useState({
     text: "",           // HTML string from rich editor
@@ -356,6 +363,7 @@ export default function QuestionsPanel({
   // }
 
   const handleEdit = (question) => {
+    setActiveTab("single")
     setEditingQuestion(question)
     setFormData({
       text: question.text,
@@ -428,6 +436,260 @@ export default function QuestionsPanel({
     const newOpts = [...options]
     newOpts[index] = value
     setOptions(newOpts)
+  }
+
+  // ── Bulk CSV Upload Helpers ──────────────────────────────────────────────────
+  const parseCSV = (text) => {
+    const lines = []
+    let row = [""]
+    let inQuotes = false
+    let i = 0
+
+    while (i < text.length) {
+      const char = text[i]
+      const nextChar = text[i + 1]
+
+      if (char === '"') {
+        if (inQuotes && nextChar === '"') {
+          row[row.length - 1] += '"'
+          i += 2
+          continue
+        }
+        inQuotes = !inQuotes
+        i++
+        continue
+      }
+
+      if (char === "," && !inQuotes) {
+        row.push("")
+        i++
+        continue
+      }
+
+      if ((char === "\r" || char === "\n") && !inQuotes) {
+        if (char === "\r" && nextChar === "\n") i++
+        lines.push(row)
+        row = [""]
+        i++
+        continue
+      }
+
+      row[row.length - 1] += char
+      i++
+    }
+    if (row.length > 1 || row[0] !== "") {
+      lines.push(row)
+    }
+
+    if (lines.length < 2) return { rows: [], errors: ["CSV file must have a header row and at least one data row."] }
+
+    const rawHeaders = lines[0].map((h) => h.replace(/^\uFEFF/, "").trim())
+    const headers = rawHeaders.map((h) => h.toLowerCase())
+    const rows = []
+    const errors = []
+
+    for (let r = 1; r < lines.length; r++) {
+      const line = lines[r]
+      if (!line || (line.length === 1 && !line[0].trim())) continue // skip blank lines
+
+      const obj = {}
+      headers.forEach((h, colIdx) => {
+        obj[h] = (line[colIdx] ?? "").trim()
+      })
+
+      const textVal = obj.text || obj.question || ""
+      const answerVal = obj.correctanswer || obj.answer || ""
+
+      if (!textVal) {
+        errors.push(`Row ${r}: Missing question 'text'`)
+      }
+      if (!answerVal) {
+        errors.push(`Row ${r}: Missing 'correctAnswer'`)
+      }
+
+      rows.push({
+        _rowNum: r,
+        text: textVal,
+        type: (obj.type || "MULTIPLE_CHOICE").toUpperCase(),
+        optionA: obj.optiona || "",
+        optionB: obj.optionb || "",
+        optionC: obj.optionc || "",
+        optionD: obj.optiond || "",
+        correctAnswer: answerVal,
+        explanation: obj.explanation || "",
+        instruction: obj.instruction || "",
+        difficulty: (obj.difficulty || "MEDIUM").toUpperCase(),
+        year: obj.year || new Date().getFullYear(),
+        category: (obj.category || "JAMB").toUpperCase(),
+        origin: (obj.origin || "PAST_QUESTION").toUpperCase(),
+      })
+    }
+
+    return { rows, errors }
+  }
+
+  const downloadSampleCsv = () => {
+    const headers = [
+      "text",
+      "type",
+      "optionA",
+      "optionB",
+      "optionC",
+      "optionD",
+      "correctAnswer",
+      "explanation",
+      "instruction",
+      "difficulty",
+      "year",
+      "category",
+      "origin",
+    ]
+
+    const sampleRows = [
+      [
+        "What is the SI unit of electric current?",
+        "MULTIPLE_CHOICE",
+        "Volt",
+        "Ampere",
+        "Ohm",
+        "Watt",
+        "B",
+        "The ampere (A) is the base SI unit of electric current.",
+        "Select the correct answer.",
+        "EASY",
+        "2024",
+        "JAMB",
+        "PAST_QUESTION",
+      ],
+      [
+        "Which of the following organs in mammals is responsible for ultrafiltration?",
+        "MULTIPLE_CHOICE",
+        "Liver",
+        "Kidney",
+        "Heart",
+        "Pancreas",
+        "B",
+        "Ultrafiltration takes place in the Bowman's capsule of kidney nephrons.",
+        "Choose the correct option.",
+        "MEDIUM",
+        "2023",
+        "WAEC",
+        "PAST_QUESTION",
+      ],
+      [
+        "Solve for x: 3x - 5 = 16",
+        "MULTIPLE_CHOICE",
+        "5",
+        "6",
+        "7",
+        "8",
+        "C",
+        "3x = 16 + 5 = 21, so x = 7.",
+        "Solve the linear equation.",
+        "EASY",
+        "2022",
+        "NECO",
+        "PAST_QUESTION",
+      ],
+    ]
+
+    const escapeCell = (val) => {
+      const s = String(val ?? "")
+      if (s.includes(",") || s.includes('"') || s.includes("\n") || s.includes("\r")) {
+        return `"${s.replace(/"/g, '""')}"`
+      }
+      return s
+    }
+
+    const csvContent = [
+      headers.join(","),
+      ...sampleRows.map((row) => row.map(escapeCell).join(",")),
+    ].join("\r\n")
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.setAttribute("href", url)
+    link.setAttribute("download", "cbt_questions_template.csv")
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  }
+
+  const handleBulkFileChange = (file) => {
+    if (!file) return
+    const isCsv = file.name.toLowerCase().endsWith(".csv") || (file.type && file.type.includes("csv"))
+    if (!isCsv) {
+      toast({
+        title: "Invalid file format",
+        description: "Please upload a CSV (.csv) file.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setBulkFile(file)
+    const reader = new FileReader()
+    reader.onload = (e) => {
+      const text = e.target.result || ""
+      const { rows, errors } = parseCSV(text)
+      setParsedQuestions(rows)
+      setBulkErrors(errors)
+    }
+    reader.onerror = () => {
+      toast({
+        title: "File read error",
+        description: "Could not read the selected CSV file.",
+        variant: "destructive",
+      })
+    }
+    reader.readAsText(file)
+  }
+
+  const handleBulkSubmit = async () => {
+    if (!bulkFile) {
+      toast({ title: "No file selected", description: "Please choose a CSV file to upload.", variant: "destructive" })
+      return
+    }
+    if (!activeTopicId) {
+      toast({ title: "No topic selected", description: "Please select a specific topic before uploading questions.", variant: "destructive" })
+      return
+    }
+    if (parsedQuestions.length === 0) {
+      toast({ title: "Empty CSV", description: "No valid question rows found in the CSV file.", variant: "destructive" })
+      return
+    }
+
+    setIsBulkUploading(true)
+    try {
+      const res = await bulkCreateQuestions(activeTopicId, bulkFile)
+      if (res?.success) {
+        toast({
+          title: "Bulk Upload Complete! 🎉",
+          description: res.message || `Successfully processed and created ${parsedQuestions.length} questions.`,
+        })
+        setIsDialogOpen(false)
+        setBulkFile(null)
+        setParsedQuestions([])
+        setBulkErrors([])
+        fetchQuestionsForPage({ page: 1 })
+      } else {
+        toast({
+          title: "Bulk Upload Failed",
+          description: res?.message || "Server rejected the bulk questions file.",
+          variant: "destructive",
+        })
+      }
+    } catch (err) {
+      toast({
+        title: "Bulk Upload Error",
+        description: err.message || "An unexpected error occurred during bulk upload.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsBulkUploading(false)
+    }
   }
 
   // Resolve which topic a question belongs to, regardless of API shape.
@@ -541,170 +803,381 @@ export default function QuestionsPanel({
         </div>
       )}
 
-      {/* Add Question Button */}
-      <div className="flex justify-end">
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogTrigger asChild>
-            <Button 
-              disabled={!activeTopicId}
-              title={isAllTopics ? "Select a specific topic to create a question" : undefined}
-            >
-              <Plus className="mr-2 size-4" />New Question
-            </Button>
-          </DialogTrigger>
+      {/* Action Buttons: Add Single Question and Bulk Upload */}
+      <div className="flex items-center justify-end gap-2 flex-wrap">
+        <Button
+          variant="outline"
+          disabled={!activeTopicId}
+          title={isAllTopics ? "Select a specific topic to upload questions in bulk" : undefined}
+          onClick={() => {
+            setEditingQuestion(null)
+            setActiveTab("bulk")
+            setIsDialogOpen(true)
+          }}
+        >
+          <Upload className="mr-2 size-4" />Bulk Upload (CSV)
+        </Button>
 
+        <Button 
+          disabled={!activeTopicId}
+          title={isAllTopics ? "Select a specific topic to create a question" : undefined}
+          onClick={() => {
+            setEditingQuestion(null)
+            resetForm()
+            setActiveTab("single")
+            setIsDialogOpen(true)
+          }}
+        >
+          <Plus className="mr-2 size-4" />New Question
+        </Button>
+
+        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogContent 
             key={dialogKey} 
             className="sm:max-w-[780px] max-h-[85vh] overflow-y-auto md:mt-8 md:ml-10"
             onPointerDownOutside={(e) => e.preventDefault()}
           >
             <DialogHeader>
-              <DialogTitle>{editingQuestion ? "Edit Question" : "Add New Question"}</DialogTitle>
+              <DialogTitle>
+                {editingQuestion
+                  ? "Edit Question"
+                  : activeTab === "single"
+                  ? "Add New Question"
+                  : "Bulk Upload Questions"}
+              </DialogTitle>
               <DialogDescription>
-                {editingQuestion ? "Update" : "Create"} a question for the selected topic
+                {editingQuestion
+                  ? "Update a question for the selected topic"
+                  : activeTab === "single"
+                  ? "Create a question for the selected topic"
+                  : "Upload multiple questions at once using a CSV spreadsheet"}
               </DialogDescription>
             </DialogHeader>
 
-            <div className="grid gap-5 py-4">
-              {/* Meta fields */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Type</Label>
-                  <Select value={formData.type} onValueChange={(v) => setFormData({ ...formData, type: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent position="popper" sideOffset={5} className="z-[9999]">
-                      {QUESTION_TYPES.map((t) => <SelectItem key={t} value={t}>{t.replace("_", " ")}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Difficulty</Label>
-                  <Select value={formData.difficulty} onValueChange={(v) => setFormData({ ...formData, difficulty: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent position="popper" sideOffset={5} className="z-[9999]">
-                      {DIFFICULTY_LEVELS.map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Category</Label>
-                  <Select value={formData.category} onValueChange={(v) => setFormData({ ...formData, category: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent position="popper" sideOffset={5} className="z-[9999]">
-                      {CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Year</Label>
-                  <Input type="number" value={formData.year} onChange={(e) => setFormData({ ...formData, year: e.target.value })} min="2000" max="2030" />
-                </div>
-                <div className="space-y-2">
-                  <Label>Origin</Label>
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      checked={formData.isPastQuestion}
-                      onCheckedChange={(v) => setFormData({ ...formData, isPastQuestion: v })}
-                    />
-                    <span className="text-sm text-muted-foreground">Past Question</span>
+            {/* Tab switchers when not editing */}
+            {!editingQuestion && (
+              <div className="flex border-b border-border mt-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("single")}
+                  className={`pb-2.5 px-4 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
+                    activeTab === "single"
+                      ? "border-primary text-primary font-semibold"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Plus className="size-4" />
+                  Single Question
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("bulk")}
+                  className={`pb-2.5 px-4 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
+                    activeTab === "bulk"
+                      ? "border-primary text-primary font-semibold"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Upload className="size-4" />
+                  Bulk Upload (CSV)
+                </button>
+              </div>
+            )}
+
+            {/* TAB: Single Question Form */}
+            {activeTab === "single" ? (
+              <div className="grid gap-5 py-4">
+                {/* Meta fields */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Type</Label>
+                    <Select value={formData.type} onValueChange={(v) => setFormData({ ...formData, type: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent position="popper" sideOffset={5} className="z-[9999]">
+                        {QUESTION_TYPES.map((t) => <SelectItem key={t} value={t}>{t.replace("_", " ")}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
                   </div>
-                  {!formData.isPastQuestion && (
-                    <Input
-                      placeholder="Sample question"
-                      value={formData.origin === "SAMPLE_QUESTION" ? "SAMPLE_QUESTION" : formData.origin}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          origin: e.target.value.toUpperCase() || "SAMPLE_QUESTION",
-                        })
-                      }
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* ✏️ Instruction */}
-              <div className="space-y-2">
-                <Label>Instruction</Label>
-                <Input
-                  placeholder="e.g. Solve for x."
-                  value={formData.instruction}
-                  onChange={(e) => setFormData({ ...formData, instruction: e.target.value })}
-                />
-                <p className="text-xs text-muted-foreground">
-                  A short instruction for the question, e.g. &quot;Solve for x.&quot;
-                </p>
-              </div>
-
-              {/* ✅ Rich Text — Question */}
-              <div className="space-y-2">
-                <Label>Question Text</Label>
-                <RichTextEditor
-                  value={formData.text}
-                  onChange={(html) => setFormData({ ...formData, text: html })}
-                  imageUrls={formData.imageUrls}
-                  placeholder="Enter your question here... Use the toolbar for formatting, subscript (H₂O), superscript (x²), images, etc."
-                  minHeight="140px"
-                />
-              </div>
-
-              {/* Options */}
-              {formData.type === "MULTIPLE_CHOICE" && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <Label>Options</Label>
-                    <Button type="button" variant="outline" size="sm" onClick={addOption}>
-                      <Plus className="h-3 w-3 mr-1" /> Add Option
-                    </Button>
+                  <div className="space-y-2">
+                    <Label>Difficulty</Label>
+                    <Select value={formData.difficulty} onValueChange={(v) => setFormData({ ...formData, difficulty: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent position="popper" sideOffset={5} className="z-[9999]">
+                        {DIFFICULTY_LEVELS.map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
                   </div>
-                  {options.map((option, index) => (
-                    <div key={index} className="flex gap-2 items-center">
-                      <Input
-                        placeholder={`Option ${index + 1}`}
-                        value={option}
-                        onChange={(e) => updateOption(index, e.target.value)}
-                        className="flex-1"
+                  <div className="space-y-2">
+                    <Label>Category</Label>
+                    <Select value={formData.category} onValueChange={(v) => setFormData({ ...formData, category: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent position="popper" sideOffset={5} className="z-[9999]">
+                        {CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Year</Label>
+                    <Input type="number" value={formData.year} onChange={(e) => setFormData({ ...formData, year: e.target.value })} min="2000" max="2030" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Origin</Label>
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={formData.isPastQuestion}
+                        onCheckedChange={(v) => setFormData({ ...formData, isPastQuestion: v })}
                       />
-                      <Button
-                        type="button"
-                        variant={correctAnswer === option && option ? "default" : "outline"}
-                        size="sm"
-                        onClick={() => setCorrectAnswer(option)}
-                      >
-                        {correctAnswer === option && option ? <CheckCircle2 className="h-4 w-4" /> : "Correct"}
+                      <span className="text-sm text-muted-foreground">Past Question</span>
+                    </div>
+                    {!formData.isPastQuestion && (
+                      <Input
+                        placeholder="Sample question"
+                        value={formData.origin === "SAMPLE_QUESTION" ? "SAMPLE_QUESTION" : formData.origin}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            origin: e.target.value.toUpperCase() || "SAMPLE_QUESTION",
+                          })
+                        }
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* ✏️ Instruction */}
+                <div className="space-y-2">
+                  <Label>Instruction</Label>
+                  <Input
+                    placeholder="e.g. Solve for x."
+                    value={formData.instruction}
+                    onChange={(e) => setFormData({ ...formData, instruction: e.target.value })}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    A short instruction for the question, e.g. &quot;Solve for x.&quot;
+                  </p>
+                </div>
+
+                {/* ✅ Rich Text — Question */}
+                <div className="space-y-2">
+                  <Label>Question Text</Label>
+                  <RichTextEditor
+                    value={formData.text}
+                    onChange={(html) => setFormData({ ...formData, text: html })}
+                    imageUrls={formData.imageUrls}
+                    placeholder="Enter your question here... Use the toolbar for formatting, subscript (H₂O), superscript (x²), images, etc."
+                    minHeight="140px"
+                  />
+                </div>
+
+                {/* Options */}
+                {formData.type === "MULTIPLE_CHOICE" && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <Label>Options</Label>
+                      <Button type="button" variant="outline" size="sm" onClick={addOption}>
+                        <Plus className="h-3 w-3 mr-1" /> Add Option
                       </Button>
-                      {options.length > 2 && (
-                        <Button type="button" variant="ghost" size="icon" onClick={() => removeOption(index)}>
-                          <X className="h-4 w-4" />
+                    </div>
+                    {options.map((option, index) => (
+                      <div key={index} className="flex gap-2 items-center">
+                        <Input
+                          placeholder={`Option ${index + 1}`}
+                          value={option}
+                          onChange={(e) => updateOption(index, e.target.value)}
+                          className="flex-1"
+                        />
+                        <Button
+                          type="button"
+                          variant={correctAnswer === option && option ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => setCorrectAnswer(option)}
+                        >
+                          {correctAnswer === option && option ? <CheckCircle2 className="h-4 w-4" /> : "Correct"}
                         </Button>
+                        {options.length > 2 && (
+                          <Button type="button" variant="ghost" size="icon" onClick={() => removeOption(index)}>
+                            <X className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* ✅ Rich Text — Explanation */}
+                <div className="space-y-2">
+                  <Label>Explanation</Label>
+                  <RichTextEditor
+                    value={formData.explanation}
+                    onChange={(html) => setFormData({ ...formData, explanation: html })}
+                    imageUrls={formData.imageUrls}
+                    placeholder="Explain the correct answer... You can include images, or formatted text."
+                    minHeight="120px"
+                  />
+                </div>
+              </div>
+            ) : (
+              /* TAB: Bulk Upload Form */
+              <div className="grid gap-5 py-4">
+                {/* Template download banner */}
+                <div className="flex items-center justify-between p-3.5 rounded-lg border bg-muted/40">
+                  <div className="space-y-0.5">
+                    <Label className="text-sm font-semibold">CSV Spreadsheet Template</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Download our pre-formatted template with sample questions and standard headers.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={downloadSampleCsv}
+                    className="shrink-0"
+                  >
+                    <Download className="mr-2 size-3.5" />
+                    Download Sample CSV
+                  </Button>
+                </div>
+
+                {/* CSV File Input */}
+                <div className="space-y-2">
+                  <Label>Upload CSV File</Label>
+                  <div
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors ${
+                      bulkFile ? "border-primary/50 bg-primary/5" : "border-border hover:border-primary/40 hover:bg-muted/30"
+                    }`}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".csv,text/csv,application/vnd.ms-excel"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (file) handleBulkFileChange(file)
+                      }}
+                    />
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+                        <Upload className="w-5 h-5 text-primary" />
+                      </div>
+                      {bulkFile ? (
+                        <div>
+                          <p className="text-sm font-medium text-foreground">
+                            {bulkFile.name} ({(bulkFile.size / 1024).toFixed(1)} KB)
+                          </p>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {parsedQuestions.length} questions parsed • Click to choose a different file
+                          </p>
+                        </div>
+                      ) : (
+                        <div>
+                          <p className="text-sm font-medium">Click to select your CSV file</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">Supports standard CSV spreadsheets (.csv)</p>
+                        </div>
                       )}
                     </div>
-                  ))}
+                  </div>
                 </div>
-              )}
 
-              {/* ✅ Rich Text — Explanation */}
-              <div className="space-y-2">
-                <Label>Explanation</Label>
-                <RichTextEditor
-                  value={formData.explanation}
-                  onChange={(html) => setFormData({ ...formData, explanation: html })}
-                  imageUrls={formData.imageUrls}
-                  placeholder="Explain the correct answer... You can include images, or formatted text."
-                  minHeight="120px"
-                />
+                {/* Expected Headers */}
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground font-medium">Required CSV Headers</Label>
+                  <p className="text-xs font-mono bg-muted/50 p-2.5 rounded border text-muted-foreground break-all">
+                    text, type, optionA, optionB, optionC, optionD, correctAnswer, explanation, instruction, difficulty, year, category, origin
+                  </p>
+                </div>
+
+                {/* Validation notices */}
+                {bulkErrors.length > 0 && (
+                  <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-destructive space-y-1">
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <AlertCircle className="size-4 shrink-0" />
+                      Validation Notices ({bulkErrors.length})
+                    </div>
+                    <ul className="text-xs list-disc pl-5 space-y-0.5 max-h-28 overflow-y-auto">
+                      {bulkErrors.map((err, i) => (
+                        <li key={i}>{err}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Parsed questions preview */}
+                {parsedQuestions.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-sm font-semibold">
+                        Preview ({parsedQuestions.length} questions detected)
+                      </Label>
+                      <span className="text-xs text-muted-foreground">Showing first 3 rows</span>
+                    </div>
+                    <div className="divide-y rounded-md border text-xs bg-muted/10">
+                      {parsedQuestions.slice(0, 3).map((q, idx) => (
+                        <div key={idx} className="p-2.5 space-y-1">
+                          <div className="flex items-center justify-between text-muted-foreground">
+                            <span className="font-semibold text-foreground">Question {idx + 1}</span>
+                            <div className="flex gap-1.5">
+                              <span className="bg-muted px-1.5 py-0.5 rounded text-[10px] font-mono">{q.type}</span>
+                              <span className="bg-muted px-1.5 py-0.5 rounded text-[10px]">{q.difficulty}</span>
+                              <span className="bg-muted px-1.5 py-0.5 rounded text-[10px]">{q.category}</span>
+                              <span className="bg-muted px-1.5 py-0.5 rounded text-[10px]">{q.year}</span>
+                            </div>
+                          </div>
+                          <p className="truncate font-medium text-foreground">{q.text}</p>
+                          <p className="text-muted-foreground text-[11px]">
+                            Answer: <span className="font-semibold text-foreground">{q.correctAnswer}</span>
+                            {q.optionA ? ` | A: ${q.optionA} | B: ${q.optionB}` : ""}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    {parsedQuestions.length > 3 && (
+                      <p className="text-xs text-muted-foreground text-right italic">
+                        + {parsedQuestions.length - 3} more questions will be imported
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
+            )}
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)} disabled={isSubmitting}>Cancel</Button>
-              <Button type="button" onClick={handleSubmit} disabled={isSubmitting}>
-                {isSubmitting ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{editingQuestion ? "Updating..." : "Creating..."}</>
-                ) : (
-                  <>{editingQuestion ? "Update" : "Create"} Question</>
-                )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setIsDialogOpen(false)
+                  setBulkFile(null)
+                  setParsedQuestions([])
+                  setBulkErrors([])
+                }}
+                disabled={activeTab === "single" ? isSubmitting : isBulkUploading}
+              >
+                Cancel
               </Button>
+              {activeTab === "single" ? (
+                <Button type="button" onClick={handleSubmit} disabled={isSubmitting}>
+                  {isSubmitting ? (
+                    <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{editingQuestion ? "Updating..." : "Creating..."}</>
+                  ) : (
+                    <>{editingQuestion ? "Update" : "Create"} Question</>
+                  )}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={handleBulkSubmit}
+                  disabled={!bulkFile || isBulkUploading || parsedQuestions.length === 0}
+                >
+                  {isBulkUploading ? (
+                    <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Uploading Questions...</>
+                  ) : (
+                    <><Upload className="mr-2 h-4 w-4" />Upload Questions ({parsedQuestions.length})</>
+                  )}
+                </Button>
+              )}
             </DialogFooter>
           </DialogContent>
         </Dialog>

@@ -590,6 +590,60 @@
           }
         },
 
+        // Bulk create questions via CSV
+        bulkCreateQuestions: async (topicId, fileOrFormData) => {
+          set({ loading: true, error: "" })
+          try {
+            let body
+            if (fileOrFormData instanceof FormData) {
+              body = fileOrFormData
+            } else if (fileOrFormData instanceof File || fileOrFormData instanceof Blob) {
+              const fd = new FormData()
+              fd.append("file", fileOrFormData, fileOrFormData.name || "questions.csv")
+              fd.append("csv", fileOrFormData, fileOrFormData.name || "questions.csv")
+              body = fd
+            } else {
+              body = fileOrFormData
+            }
+
+            const result = await get().fetchWithAuth(`${API_BASE}/tutor/topics/${topicId}/questions/bulk`, {
+              method: "POST",
+              body,
+            })
+
+            const isSuccess =
+              result?.success ||
+              result?.status === "success" ||
+              result?.status === 200 ||
+              result?.status === 201
+
+            if (isSuccess || (result && !result.error && !result.message?.toLowerCase?.().includes("fail"))) {
+              console.log("✅ Bulk questions uploaded:", result)
+              set({
+                questionsLoaded: false,
+                topicsLoaded: false,
+                modulesLoaded: false,
+                subjectsLoaded: false,
+              })
+              return {
+                success: true,
+                data: result?.data || result,
+                message: result?.message || "Questions uploaded successfully",
+              }
+            } else {
+              const errMsg = result?.message || result?.error || "Failed to upload bulk questions"
+              set({ error: errMsg })
+              return { success: false, message: errMsg }
+            }
+          } catch (error) {
+            console.error("❌ Error bulk uploading questions:", error)
+            set({ error: error.message || "Network error" })
+            return { success: false, message: error.message || "Network error" }
+          } finally {
+            set({ loading: false })
+          }
+        },
+
         // Update question
         updateQuestion: async (questionId, questionData, file) => {
           set({ loading: true, error: "" })
