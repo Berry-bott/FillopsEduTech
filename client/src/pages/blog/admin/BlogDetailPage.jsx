@@ -5,6 +5,7 @@ import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import useBlogStore from "@/store/adminBlogStore";
 import { CATEGORY_BADGE, CATEGORY_DOT } from "../../../components/DashboardComponents/admin/blog/admin/BlogUtils";
 import Logo from "@/assets/images/fillopsLogo.png";
+import { cleanArticleContent } from "@/lib/articleContent";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function stripHtml(html) {
@@ -42,82 +43,6 @@ function cleanExcerpt(html, max = 120) {
   const stripped = stripHtml(html).replace(IMAGE_URL_RE, "").replace(/\s+/g, " ").trim();
   if (!stripped) return "";
   return stripped.length > max ? stripped.slice(0, max).trim() + "..." : stripped;
-}
-
-function decodeHtmlEntities(html) {
-  if (!html) return "";
-
-  const textarea = document.createElement("textarea");
-  textarea.innerHTML = String(html);
-  return textarea.value;
-}
-
-function convertBareImageUrls(html) {
-  if (!html) return html;
-  const IMAGE_URL_RE =
-    /(?<!['"=])(https?:\/\/[^\s<>"']+\.(?:jpg|jpeg|png|gif|webp|svg|bmp|tiff?|avif))(?![^<]*>)/gi;
-
-  return html.replace(IMAGE_URL_RE, (url) => {
-    return (
-      `<figure style="margin:2rem 0;">` +
-      `<img src="${url}" alt="" class="content-img" style="border-radius:12px;display:block;" />` +
-      `</figure>`
-    );
-  });
-}
-
-function cleanBlogContent(html) {
-  if (!html) return "";
-
-  // 1. Decode HTML entities
-  let cleaned = decodeHtmlEntities(html);
-
-  // 2. Remove Microsoft Office / Word XML artifacts
-  cleaned = cleaned
-    .replace(/<o:p[^>]*>[\s\S]*?<\/o:p>/gi, "")
-    .replace(/<o:p[^>]*\/>/gi, "")
-    .replace(/&lt;o:p[^&]*&gt;[\s\S]*?&lt;\/o:p&gt;/gi, "")
-    .replace(/&lt;o:p[^&]*\/&gt;/gi, "");
-
-  // 3. Normalize non-breaking spaces
-  cleaned = cleaned
-    .replace(/(&amp;)+nbsp;/gi, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/\u00a0/g, " ");
-
-  // 4. Collapse 2 or more horizontal spaces into a single space (collapses tab-like indentations)
-  cleaned = cleaned.replace(/[^\S\r\n]{2,}/g, " ");
-
-  // 5. Clean excessive line-height and margins from inline styles (pasted from Word/Docs)
-  cleaned = cleaned
-    .replace(/line-height\s*:\s*[^;"]+;?/gi, "")
-    .replace(/margin(?:-top|-bottom)?\s*:\s*[^;"]+;?/gi, "")
-    .replace(/mso-[^;"]+;?/gi, "")
-    .replace(/\s*style="\s*"/gi, "");
-
-  // 6. Clean leading/trailing <br> within paragraphs/divs while preserving standalone empty lines
-  cleaned = cleaned
-    .replace(/<(p|div)([^>]*)>\s*<br\s*\/?>(?!\s*<\/\1>)/gi, "<$1$2>")
-    .replace(/([^>\s])\s*<br\s*\/?>\s*<\/(p|div)>/gi, "$1</$2>");
-
-  // 7. Collapse consecutive empty paragraphs/divs into a 30px double-Enter spacer (overlaps 10px margin)
-  //    and reduce 2+ <br> breaks to 30px
-  cleaned = cleaned
-    .replace(
-      /(?:<(?:p|div)[^>]*>\s*(?:<br\s*\/?>|&nbsp;|<b>\s*<\/b>|<strong>\s*<\/strong>|<i>\s*<\/i>|<em>\s*<\/em>|<span>\s*<\/span>|\s*)*<\/(?:p|div)>\s*)+/gi,
-      '<span class="block -mt-[10px] h-[30px]" aria-hidden="true"></span>'
-    )
-    .replace(/(?:<br\s*\/?>\s*){2,}/gi, '<span class="block h-[30px]" aria-hidden="true"></span>');
-
-  // 8. Remove leading and trailing empty blocks/spacers at the start/end of content
-  cleaned = cleaned
-    .replace(/^(?:\s*(?:<span class="block (?:-mt-\[10px\] )?h-\[30px\]" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+/gi, "")
-    .replace(/(?:\s*(?:<span class="block (?:-mt-\[10px\] )?h-\[30px\]" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+$/gi, "");
-
-  // 9. Convert bare image URLs to responsive figure blocks
-  cleaned = convertBareImageUrls(cleaned);
-
-  return cleaned.trim();
 }
 
 // ─── Footer ───────────────────────────────────────────────────────────────────
@@ -384,9 +309,8 @@ export default function BlogDetailPage() {
     : "F";
   const date   = fmtDate(selectedBlog.publishedAt || selectedBlog.createdAt);
   const rt     = readTime(selectedBlog.content);
-  const isHtml = /<[a-z][\s\S]*>/i.test(selectedBlog.content || "");
 
-  const renderedContent = cleanBlogContent(selectedBlog.content || "");
+  const renderedContent = cleanArticleContent(selectedBlog.content || "", { convertBareImages: true });
 
   return (
     <div className="min-h-screen bg-white" >
@@ -497,42 +421,29 @@ export default function BlogDetailPage() {
        </div>
 
         {/* ── Body ── */}
-        {isHtml ? (
-          <div
-            className="
-              break-words
-              [&_h2]:font-serif [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:!mt-5 [&_h2]:!mb-2 [&_h2]:!leading-snug
-              [&_h3]:font-serif [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-slate-800 [&_h3]:!mt-4 [&_h3]:!mb-1.5 [&_h3]:!leading-snug
-              [&_p]:text-[1.05rem] [&_p]:!leading-[1.1] [&_p]:text-slate-700 [&_p]:!mb-[10px]
-              [&>div]:text-[1.05rem] [&>div]:!leading-[1.1] [&>div]:text-slate-700 [&>div]:!mb-[10px]
-              [&_a]:text-primary-hover [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-primary
-              [&_strong]:text-slate-900 [&_strong]:font-bold
-              [&_em]:italic [&_em]:text-slate-600
-              [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:!mb-[10px] [&_ul]:space-y-0.5
-              [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:!mb-[10px] [&_ol]:space-y-0.5
-              [&_li]:text-slate-700 [&_li]:text-[1.05rem] [&_li]:!leading-[1.1]
-              [&_blockquote]:border-l-4 [&_blockquote]:border-primary [&_blockquote]:pl-5 [&_blockquote]:italic [&_blockquote]:text-slate-500 [&_blockquote]:my-3 [&_blockquote]:bg-primary/5 [&_blockquote]:py-1.5 [&_blockquote]:rounded-r-xl
-              [&_hr]:border-slate-200 [&_hr]:my-5
-              [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:rounded-xl [&_pre]:p-3.5 [&_pre]:overflow-x-auto [&_pre]:text-sm [&_pre]:my-3
-              [&_code]:bg-slate-100 [&_code]:text-primary [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[0.9em] [&_code]:font-mono
-              [&_figure]:my-4 [&_figure]:mx-0
-              [&_img]:max-w-full [&_img]:h-auto [&_img]:rounded-xl [&_img]:block
-            "
-            dangerouslySetInnerHTML={{ __html: renderedContent }}
-          />
-        ) : (
-          <div className="space-y-[10px]">
-            {(selectedBlog.content || "").split("\n").filter(p => p.trim()).map((para, i) => (
-              <p
-                key={i}
-                className="text-slate-700 !leading-[1.1] break-words"
-                style={{ fontSize: "1.05rem", fontFamily: "Georgia, serif" }}
-              >
-                {para.replace(/\s+/g, " ").trim()}
-              </p>
-            ))}
-          </div>
-        )}
+        <div
+          className="
+            break-words
+            [&_h1]:font-serif [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:text-slate-900 [&_h1]:!mt-5 [&_h1]:!mb-2 [&_h1]:!leading-snug
+            [&_h2]:font-serif [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:!mt-5 [&_h2]:!mb-2 [&_h2]:!leading-snug
+            [&_h3]:font-serif [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-slate-800 [&_h3]:!mt-4 [&_h3]:!mb-1.5 [&_h3]:!leading-snug
+            [&_p]:text-[1.05rem] [&_p]:!leading-[1.4] [&_p]:text-slate-700 [&_p]:!mb-[10px]
+            [&>div]:text-[1.05rem] [&>div]:!leading-[1.4] [&>div]:text-slate-700 [&>div]:!mb-[10px]
+            [&_a]:text-primary-hover [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-primary
+            [&_strong]:text-slate-900 [&_strong]:font-bold
+            [&_em]:italic [&_em]:text-slate-600
+            [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:!mb-[10px] [&_ul]:space-y-0.5
+            [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:!mb-[10px] [&_ol]:space-y-0.5
+            [&_li]:text-slate-700 [&_li]:text-[1.05rem] [&_li]:!leading-[1.4]
+            [&_blockquote]:border-l-4 [&_blockquote]:border-primary [&_blockquote]:pl-5 [&_blockquote]:italic [&_blockquote]:text-slate-500 [&_blockquote]:my-3 [&_blockquote]:bg-primary/5 [&_blockquote]:py-1.5 [&_blockquote]:rounded-r-xl
+            [&_hr]:border-slate-200 [&_hr]:my-5
+            [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:rounded-xl [&_pre]:p-3.5 [&_pre]:overflow-x-auto [&_pre]:text-sm [&_pre]:my-3
+            [&_code]:bg-slate-100 [&_code]:text-primary [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[0.9em] [&_code]:font-mono
+            [&_figure]:my-4 [&_figure]:mx-0
+            [&_img]:max-w-full [&_img]:h-auto [&_img]:rounded-xl [&_img]:block
+          "
+          dangerouslySetInnerHTML={{ __html: renderedContent }}
+        />
 
         {/* Keywords */}
         {selectedBlog.keywords && (

@@ -1,3 +1,5 @@
+import { sanitizePastedHtml } from "@/lib/articleContent";
+
 // ─── Category Options ─────────────────────────────────────────────────────────
 export const CATEGORY_OPTIONS = [
   { value: "WAEC",        label: "WAEC",        icon: "📝", desc: "WAEC exam content"    },
@@ -84,29 +86,5 @@ export function rt(h) {
 }
 
 export function cleanContent(html) {
-  if (!html) return "";
-  let cleaned = html
-    .replace(/<o:p[^>]*>[\s\S]*?<\/o:p>/gi, "")
-    .replace(/<o:p[^>]*\/>/gi, "")
-    .replace(/&lt;o:p[^&]*&gt;[\s\S]*?&lt;\/o:p&gt;/gi, "")
-    .replace(/&lt;o:p[^&]*\/&gt;/gi, "")
-    .replace(/(&amp;)+nbsp;/gi, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/\u00a0/g, " ")
-    .replace(/[^\S\r\n]{2,}/g, " ")
-    .replace(/line-height\s*:\s*[^;"]+;?/gi, "")
-    .replace(/margin(?:-top|-bottom)?\s*:\s*[^;"]+;?/gi, "")
-    .replace(/mso-[^;"]+;?/gi, "")
-    .replace(/\s*style="\s*"/gi, "")
-    .replace(/<p([^>]*)>\s*<br\s*\/?>(?!\s*<\/p>)/gi, "<p$1>")
-    .replace(/([^>\s])\s*<br\s*\/?>\s*<\/p>/gi, "$1</p>")
-    .replace(
-      /(?:<p[^>]*>\s*(?:<br\s*\/?>|&nbsp;|<b>\s*<\/b>|<strong>\s*<\/strong>|<i>\s*<\/i>|<em>\s*<\/em>|<span>\s*<\/span>|\s*)*<\/p>\s*){2,}/gi,
-      "<p><br /></p>"
-    )
-    .replace(/(?:<br\s*\/?>\s*){3,}/gi, "<br /><br />")
-    .replace(/^(?:\s*<p[^>]*>\s*(?:<br\s*\/?>|\s*)*<\/p>\s*)+/gi, "")
-    .replace(/(?:\s*<p[^>]*>\s*(?:<br\s*\/?>|\s*)*<\/p>\s*)+$/gi, "");
-
-  return cleaned.trim();
+  return sanitizePastedHtml(html);
 }

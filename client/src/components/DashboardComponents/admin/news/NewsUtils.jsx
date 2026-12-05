@@ -1,3 +1,5 @@
+import { sanitizePastedHtml } from "@/lib/articleContent";
+
 // ─── Shared Constants ─────────────────────────────────────────────────────────
 export const AUDIENCE_OPTIONS = [
   { value: "ALL",         label: "Everyone",  icon: "🌍", desc: "All platform users"  },
@@ -59,7 +61,5 @@ export function rt(h) {
 }
 
 export function cleanContent(html) {
-  return (html || "")
-    .replace(/(&amp;)+nbsp;/g, " ")
-    .replace(/&nbsp;/g, " ");
+  return sanitizePastedHtml(html);
 }

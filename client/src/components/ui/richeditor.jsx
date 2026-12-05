@@ -1,6 +1,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import useAdminAuthStore from "@/store/adminAuthStore";
+import { sanitizePastedHtml, plainTextToHtml } from "@/lib/articleContent";
 
 const UPLOAD_URL = `${import.meta.env.VITE_BACKEND_URL}/api/admin/blogs/upload-image`;
 
@@ -113,9 +114,73 @@ export default function RichEditor({ value, onChange, placeholder }) {
     insertOrderedList:   document.queryCommandState("insertOrderedList"),
   });
 
+  const ensureParagraphSeparator = () => {
+    try {
+      document.execCommand("defaultParagraphSeparator", false, "p");
+    } catch {}
+  };
+
+  const ensureInsideParagraph = () => {
+    const el = ref.current;
+    if (!el) return;
+    ensureParagraphSeparator();
+
+    const html = el.innerHTML.trim();
+    if (!html || html === "<br>") {
+      el.innerHTML = "<p><br></p>";
+      const p = el.querySelector("p");
+      if (p) {
+        const range = document.createRange();
+        const sel = window.getSelection();
+        range.setStart(p, 0);
+        range.collapse(true);
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      }
+    }
+  };
+
+  useEffect(() => {
+    ensureParagraphSeparator();
+  }, []);
+
   const exec = (cmd, val = null) => {
     ref.current?.focus();
+    ensureParagraphSeparator();
     document.execCommand(cmd, false, val);
+    sync();
+    if (ref.current) onChange(ref.current.innerHTML);
+  };
+
+  const handlePaste = (e) => {
+    e.preventDefault();
+    const html = e.clipboardData?.getData("text/html");
+    const text = e.clipboardData?.getData("text/plain") || "";
+
+    ref.current?.focus();
+
+    if (html) {
+      const cleaned = sanitizePastedHtml(html);
+      if (cleaned) {
+        document.execCommand("insertHTML", false, cleaned);
+        sync();
+        if (ref.current) onChange(ref.current.innerHTML);
+        return;
+      }
+    }
+
+    if (!text) return;
+
+    if (/[\r\n]/.test(text)) {
+      const htmlBlocks = plainTextToHtml(text);
+      if (htmlBlocks) {
+        document.execCommand("insertHTML", false, htmlBlocks);
+      }
+    } else {
+      const singleLine = text.replace(/\u00a0/g, " ").replace(/[^\S\r\n]{2,}/g, " ");
+      document.execCommand("insertText", false, singleLine);
+    }
+
     sync();
     if (ref.current) onChange(ref.current.innerHTML);
   };
@@ -233,7 +298,7 @@ export default function RichEditor({ value, onChange, placeholder }) {
     ],
   ];
 
-  const empty = !value || value === "<br>" || value === "<div><br></div>";
+  const empty = !value || value === "<br>" || value === "<div><br></div>" || value === "<p><br></p>";
 
   return (
     <div className="rounded-xl border border-slate-200 overflow-hidden bg-white focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all shadow-sm">
@@ -346,17 +411,44 @@ export default function RichEditor({ value, onChange, placeholder }) {
           ref={ref}
           contentEditable
           suppressContentEditableWarning
-          onInput={() => { if (ref.current) onChange(ref.current.innerHTML); sync(); }}
+          onFocus={ensureInsideParagraph}
+          onInput={() => {
+            const el = ref.current;
+            if (!el) return;
+            const trimmed = el.innerHTML.trim();
+            if (!trimmed || trimmed === "<br>") {
+              ensureInsideParagraph();
+              onChange("");
+            } else {
+              onChange(el.innerHTML);
+            }
+            sync();
+          }}
+          onPaste={handlePaste}
           onKeyUp={sync}
           onMouseUp={sync}
-          onKeyDown={e => { if (e.key === "Tab") { e.preventDefault(); exec("indent"); } }}
-          className="min-h-[280px] max-h-[500px] overflow-y-auto px-5 py-4 text-slate-800 text-sm leading-7 outline-none
-            [&_h2]:font-serif [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:mt-5 [&_h2]:mb-3 [&_h2]:border-b [&_h2]:border-slate-200 [&_h2]:pb-2
-            [&_h3]:font-serif [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:text-slate-800 [&_h3]:mt-4 [&_h3]:mb-2
-            [&_p]:mb-4 [&_p]:leading-7 [&_p]:text-slate-700
-            [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-4 [&_ul]:space-y-1.5
-            [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:mb-4 [&_ol]:space-y-1.5
-            [&_li]:leading-relaxed [&_li]:text-slate-700
+          onKeyDown={e => {
+            if (e.key === "Enter") {
+              ensureParagraphSeparator();
+              const sel = window.getSelection();
+              const anchor = sel?.anchorNode;
+              if (anchor && anchor.nodeType === Node.TEXT_NODE && anchor.parentNode === ref.current) {
+                document.execCommand("formatBlock", false, "p");
+              }
+            }
+            if (e.key === "Tab") { e.preventDefault(); exec("indent"); }
+          }}
+          className="min-h-[280px] max-h-[500px] overflow-y-auto px-5 py-4 text-slate-700 text-[1.05rem] !leading-[1.4] outline-none
+            [&_h1]:font-serif [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:text-slate-900 [&_h1]:!mt-5 [&_h1]:!mb-2 [&_h1]:!leading-snug
+            [&_h2]:font-serif [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:!mt-5 [&_h2]:!mb-2 [&_h2]:!leading-snug
+            [&_h3]:font-serif [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-slate-800 [&_h3]:!mt-4 [&_h3]:!mb-1.5 [&_h3]:!leading-snug
+            [&_p]:text-[1.05rem] [&_p]:!mb-[10px] [&_p]:!leading-[1.4] [&_p]:text-slate-700
+            [&>div]:text-[1.05rem] [&>div]:!mb-[10px] [&>div]:!leading-[1.4] [&>div]:text-slate-700
+            [&_p:has(>br:only-child)]:!h-[20px] [&_p:has(>br:only-child)]:!leading-[20px] [&_p:has(>br:only-child)]:!mb-0
+            [&>div:has(>br:only-child)]:!h-[20px] [&>div:has(>br:only-child)]:!leading-[20px] [&>div:has(>br:only-child)]:!mb-0
+            [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:!mb-[10px] [&_ul]:space-y-0.5
+            [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:!mb-[10px] [&_ol]:space-y-0.5
+            [&_li]:text-[1.05rem] [&_li]:!leading-[1.4] [&_li]:text-slate-700
             [&_a]:text-blue-600 [&_a]:underline [&_a]:underline-offset-2
             [&_strong]:text-slate-900 [&_strong]:font-bold
             [&_em]:text-slate-600 [&_em]:italic
