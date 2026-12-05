@@ -95,23 +95,23 @@ function cleanBlogContent(html) {
     .replace(/mso-[^;"]+;?/gi, "")
     .replace(/\s*style="\s*"/gi, "");
 
-  // 6. Clean leading/trailing <br> within paragraphs while preserving intentional empty lines (<p><br></p>)
+  // 6. Clean leading/trailing <br> within paragraphs/divs while preserving standalone empty lines
   cleaned = cleaned
-    .replace(/<p([^>]*)>\s*<br\s*\/?>(?!\s*<\/p>)/gi, "<p$1>")
-    .replace(/([^>\s])\s*<br\s*\/?>\s*<\/p>/gi, "$1</p>");
+    .replace(/<(p|div)([^>]*)>\s*<br\s*\/?>(?!\s*<\/\1>)/gi, "<$1$2>")
+    .replace(/([^>\s])\s*<br\s*\/?>\s*<\/(p|div)>/gi, "$1</$2>");
 
-  // 7. Collapse excessive consecutive empty paragraphs into at most one empty line for intentional spacing
+  // 7. Collapse consecutive empty paragraphs/divs into a compact 6px spacer and reduce extra <br> breaks
   cleaned = cleaned
     .replace(
-      /(?:<p[^>]*>\s*(?:<br\s*\/?>|&nbsp;|<b>\s*<\/b>|<strong>\s*<\/strong>|<i>\s*<\/i>|<em>\s*<\/em>|<span>\s*<\/span>|\s*)*<\/p>\s*){2,}/gi,
-      "<p><br /></p>"
+      /(?:<(?:p|div)[^>]*>\s*(?:<br\s*\/?>|&nbsp;|<b>\s*<\/b>|<strong>\s*<\/strong>|<i>\s*<\/i>|<em>\s*<\/em>|<span>\s*<\/span>|\s*)*<\/(?:p|div)>\s*)+/gi,
+      '<span class="block h-1.5" aria-hidden="true"></span>'
     )
-    .replace(/(?:<br\s*\/?>\s*){3,}/gi, "<br /><br />");
+    .replace(/(?:<br\s*\/?>\s*){2,}/gi, '<span class="block h-1.5" aria-hidden="true"></span>');
 
-  // 8. Remove leading and trailing empty paragraphs at the start/end of content
+  // 8. Remove leading and trailing empty blocks/spacers at the start/end of content
   cleaned = cleaned
-    .replace(/^(?:\s*<p[^>]*>\s*(?:<br\s*\/?>|\s*)*<\/p>\s*)+/gi, "")
-    .replace(/(?:\s*<p[^>]*>\s*(?:<br\s*\/?>|\s*)*<\/p>\s*)+$/gi, "");
+    .replace(/^(?:\s*(?:<span class="block h-1\.5" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+/gi, "")
+    .replace(/(?:\s*(?:<span class="block h-1\.5" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+$/gi, "");
 
   // 9. Convert bare image URLs to responsive figure blocks
   cleaned = convertBareImageUrls(cleaned);
@@ -502,13 +502,14 @@ export default function BlogDetailPage() {
               break-words
               [&_h2]:font-serif [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:!mt-5 [&_h2]:!mb-2 [&_h2]:!leading-snug
               [&_h3]:font-serif [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-slate-800 [&_h3]:!mt-4 [&_h3]:!mb-1.5 [&_h3]:!leading-snug
-              [&_p]:text-[1.05rem] [&_p]:!leading-[1.4] [&_p]:text-slate-700 [&_p]:!mb-2.5
+              [&_p]:text-[1.05rem] [&_p]:!leading-[1.1] [&_p]:text-slate-700 [&_p]:!mb-[6px]
+              [&>div]:text-[1.05rem] [&>div]:!leading-[1.1] [&>div]:text-slate-700 [&>div]:!mb-[6px]
               [&_a]:text-primary-hover [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-primary
               [&_strong]:text-slate-900 [&_strong]:font-bold
               [&_em]:italic [&_em]:text-slate-600
-              [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:!mb-2.5 [&_ul]:space-y-1
-              [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:!mb-2.5 [&_ol]:space-y-1
-              [&_li]:text-slate-700 [&_li]:text-[1.05rem] [&_li]:!leading-[1.4]
+              [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:!mb-[6px] [&_ul]:space-y-0.5
+              [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:!mb-[6px] [&_ol]:space-y-0.5
+              [&_li]:text-slate-700 [&_li]:text-[1.05rem] [&_li]:!leading-[1.1]
               [&_blockquote]:border-l-4 [&_blockquote]:border-primary [&_blockquote]:pl-5 [&_blockquote]:italic [&_blockquote]:text-slate-500 [&_blockquote]:my-3 [&_blockquote]:bg-primary/5 [&_blockquote]:py-1.5 [&_blockquote]:rounded-r-xl
               [&_hr]:border-slate-200 [&_hr]:my-5
               [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:rounded-xl [&_pre]:p-3.5 [&_pre]:overflow-x-auto [&_pre]:text-sm [&_pre]:my-3
@@ -519,11 +520,11 @@ export default function BlogDetailPage() {
             dangerouslySetInnerHTML={{ __html: renderedContent }}
           />
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-[6px]">
             {(selectedBlog.content || "").split("\n").filter(p => p.trim()).map((para, i) => (
               <p
                 key={i}
-                className="text-slate-700 !leading-[1.4] break-words"
+                className="text-slate-700 !leading-[1.1] break-words"
                 style={{ fontSize: "1.05rem", fontFamily: "Georgia, serif" }}
               >
                 {para.replace(/\s+/g, " ").trim()}
@@ -550,15 +551,12 @@ export default function BlogDetailPage() {
         )}
 
         {/* Author card */}
-        <div className="mt-10 p-2 rounded-2xl bg-slate-50 border border-slate-200 flex items-start gap-4">
+        <div className="mt-10 p-2 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-4">
           <div className="w-12 h-12 rounded-full bg-primary-hover flex items-center justify-center text-white font-bold text-base shrink-0 shadow-sm">
             {authorInit}
           </div>
           <div>
-            <p className="text-sm font-bold text-slate-800 mb-1">Written by {authorName}</p>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              FillOps editorial team — helping students and tutors navigate exams with confidence.
-            </p>
+            <p className="text-sm font-bold text-slate-800">Written by {authorName}</p>
           </div>
         </div>
 
