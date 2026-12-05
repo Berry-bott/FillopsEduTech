@@ -100,18 +100,19 @@ function cleanBlogContent(html) {
     .replace(/<(p|div)([^>]*)>\s*<br\s*\/?>(?!\s*<\/\1>)/gi, "<$1$2>")
     .replace(/([^>\s])\s*<br\s*\/?>\s*<\/(p|div)>/gi, "$1</$2>");
 
-  // 7. Collapse consecutive empty paragraphs/divs into a compact 6px spacer and reduce extra <br> breaks
+  // 7. Collapse consecutive empty paragraphs/divs into a 30px double-Enter spacer (overlaps 10px margin)
+  //    and reduce 2+ <br> breaks to 30px
   cleaned = cleaned
     .replace(
       /(?:<(?:p|div)[^>]*>\s*(?:<br\s*\/?>|&nbsp;|<b>\s*<\/b>|<strong>\s*<\/strong>|<i>\s*<\/i>|<em>\s*<\/em>|<span>\s*<\/span>|\s*)*<\/(?:p|div)>\s*)+/gi,
-      '<span class="block h-1.5" aria-hidden="true"></span>'
+      '<span class="block -mt-[10px] h-[30px]" aria-hidden="true"></span>'
     )
-    .replace(/(?:<br\s*\/?>\s*){2,}/gi, '<span class="block h-1.5" aria-hidden="true"></span>');
+    .replace(/(?:<br\s*\/?>\s*){2,}/gi, '<span class="block h-[30px]" aria-hidden="true"></span>');
 
   // 8. Remove leading and trailing empty blocks/spacers at the start/end of content
   cleaned = cleaned
-    .replace(/^(?:\s*(?:<span class="block h-1\.5" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+/gi, "")
-    .replace(/(?:\s*(?:<span class="block h-1\.5" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+$/gi, "");
+    .replace(/^(?:\s*(?:<span class="block (?:-mt-\[10px\] )?h-\[30px\]" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+/gi, "")
+    .replace(/(?:\s*(?:<span class="block (?:-mt-\[10px\] )?h-\[30px\]" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+$/gi, "");
 
   // 9. Convert bare image URLs to responsive figure blocks
   cleaned = convertBareImageUrls(cleaned);
@@ -502,13 +503,13 @@ export default function BlogDetailPage() {
               break-words
               [&_h2]:font-serif [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:!mt-5 [&_h2]:!mb-2 [&_h2]:!leading-snug
               [&_h3]:font-serif [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-slate-800 [&_h3]:!mt-4 [&_h3]:!mb-1.5 [&_h3]:!leading-snug
-              [&_p]:text-[1.05rem] [&_p]:!leading-[1.1] [&_p]:text-slate-700 [&_p]:!mb-[6px]
-              [&>div]:text-[1.05rem] [&>div]:!leading-[1.1] [&>div]:text-slate-700 [&>div]:!mb-[6px]
+              [&_p]:text-[1.05rem] [&_p]:!leading-[1.1] [&_p]:text-slate-700 [&_p]:!mb-[10px]
+              [&>div]:text-[1.05rem] [&>div]:!leading-[1.1] [&>div]:text-slate-700 [&>div]:!mb-[10px]
               [&_a]:text-primary-hover [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-primary
               [&_strong]:text-slate-900 [&_strong]:font-bold
               [&_em]:italic [&_em]:text-slate-600
-              [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:!mb-[6px] [&_ul]:space-y-0.5
-              [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:!mb-[6px] [&_ol]:space-y-0.5
+              [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:!mb-[10px] [&_ul]:space-y-0.5
+              [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:!mb-[10px] [&_ol]:space-y-0.5
               [&_li]:text-slate-700 [&_li]:text-[1.05rem] [&_li]:!leading-[1.1]
               [&_blockquote]:border-l-4 [&_blockquote]:border-primary [&_blockquote]:pl-5 [&_blockquote]:italic [&_blockquote]:text-slate-500 [&_blockquote]:my-3 [&_blockquote]:bg-primary/5 [&_blockquote]:py-1.5 [&_blockquote]:rounded-r-xl
               [&_hr]:border-slate-200 [&_hr]:my-5
@@ -520,7 +521,7 @@ export default function BlogDetailPage() {
             dangerouslySetInnerHTML={{ __html: renderedContent }}
           />
         ) : (
-          <div className="space-y-[6px]">
+          <div className="space-y-[10px]">
             {(selectedBlog.content || "").split("\n").filter(p => p.trim()).map((para, i) => (
               <p
                 key={i}
