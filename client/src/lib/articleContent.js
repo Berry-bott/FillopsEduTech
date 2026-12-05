@@ -210,19 +210,19 @@ function collapseSpacingArtifacts(html) {
     .replace(/<(p|div)([^>]*)>\s*<br\s*\/?>(?!\s*<\/\1>)/gi, "<$1$2>")
     .replace(/([^>\s])\s*<br\s*\/?>\s*<\/(p|div)>/gi, "$1</$2>");
 
-  // Collapse 1+ consecutive empty blocks into a 30px double-Enter spacer (overlaps 10px margin)
-  // and reduce 2+ <br> breaks into a 30px spacer
+  // Collapse 1+ consecutive empty blocks into a 17px double-Enter spacer (overlaps 8px margin)
+  // and reduce 2+ <br> breaks into a 17px spacer
   cleaned = cleaned
     .replace(
       /(?:<(?:p|div)[^>]*>\s*(?:<br\s*\/?>|&nbsp;|<b>\s*<\/b>|<strong>\s*<\/strong>|<i>\s*<\/i>|<em>\s*<\/em>|\s*)*<\/(?:p|div)>\s*)+/gi,
-      '<span class="block -mt-[10px] h-[30px]" aria-hidden="true"></span>'
+      '<span class="block -mt-[8px] h-[17px]" aria-hidden="true"></span>'
     )
-    .replace(/(?:<br\s*\/?>\s*){2,}/gi, '<span class="block h-[30px]" aria-hidden="true"></span>');
+    .replace(/(?:<br\s*\/?>\s*){2,}/gi, '<span class="block h-[17px]" aria-hidden="true"></span>');
 
   // Remove leading and trailing empty blocks/spacers at the start/end of content
   cleaned = cleaned
-    .replace(/^(?:\s*(?:<span class="block (?:-mt-\[10px\] )?h-\[30px\]" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+/gi, "")
-    .replace(/(?:\s*(?:<span class="block (?:-mt-\[10px\] )?h-\[30px\]" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+$/gi, "");
+    .replace(/^(?:\s*(?:<span class="block (?:-mt-\[8px\] )?h-\[17px\]" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+/gi, "")
+    .replace(/(?:\s*(?:<span class="block (?:-mt-\[8px\] )?h-\[17px\]" aria-hidden="true"><\/span>|<br\s*\/?>)\s*)+$/gi, "");
 
   return cleaned.trim();
 }
